@@ -17,7 +17,11 @@ phonemised exactly like at inference time, the audio is encoded with the MOSS co
 and the 192-d speaker embedding comes from the same speaker encoder used for cloning.
 
     uv run python finetune/prepare_dataset.py --dataset-dir finetune/dataset
+
+Bahnar / Hmong (Vietnamese script): ``--lang bana`` / ``--lang hmongv`` swaps the
+Vietnamese normalizer + sea-g2p for ``vieneu_utils.minority`` (see finetune/MINORITY.md).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -54,7 +58,13 @@ def read_metadata(path: Path):
     return rows
 
 
-def phonemize(text: str) -> str:
+def phonemize(text: str, lang: str = "vi") -> str:
+    if lang != "vi":
+        # Minority languages: own front-end (number verbalizer + spelling-to-phoneme).
+        # The Vietnamese normalizer is NOT run: it rewrites ŏ -> o, splits ơ̆, reads
+        # Hmong tone letters as English. Use the same front-end at inference.
+        from vieneu_utils.minority import phonemize as phonemize_minority
+        return phonemize_minority(text, lang)
     from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps, phonemize_text_with_emotions
     chunks, _ = normalize_to_chunks_v3_with_gaps(text, max_chars=1_000_000)
     return " ".join(phonemize_text_with_emotions(c) for c in chunks).strip()
@@ -69,6 +79,9 @@ def main() -> None:
     ap.add_argument("--min-sec", type=float, default=3.0)
     ap.add_argument("--max-sec", type=float, default=15.0, help="longer clips are skipped (split them first)")
     ap.add_argument("--base", default="pnnbao-ump/VieNeu-TTS-v3-Turbo", help="model repo (codec + speaker encoder)")
+    ap.add_argument("--lang", default="vi", choices=["vi", "bana", "hmongv"],
+                    help="text front-end: vi = Vietnamese normalizer + sea-g2p; bana / hmongv = "
+                         "vieneu_utils.minority (no Vietnamese normalizer)")
     args = ap.parse_args()
 
     ds_dir = safe_path(args.dataset_dir)
@@ -94,7 +107,7 @@ def main() -> None:
         dur = len(wav) / sr
         if not (args.min_sec <= dur <= args.max_sec):
             print(f"  skip {r['file_name']}: {dur:.1f}s outside [{args.min_sec}, {args.max_sec}]"); skipped += 1; continue
-        phones = phonemize(r["text"])
+        phones = phonemize(r["text"], args.lang)
         if not phones:
             print(f"  skip {r['file_name']}: empty phonemes"); skipped += 1; continue
         codes = eng._encode_ref_wav(wav, sr)                        # (T, 16) int64 @ 12.5 frames/s
