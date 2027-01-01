@@ -122,3 +122,11 @@ separated by spaces.
   These are linguistic guesses. Every spelling contrast is preserved, so fine-tuning can
   still learn the right sounds.
 - English words (Facebook, TikTok) are read with the language's own spelling rules.
+
+
+# Script tuning
+CUDA_VISIBLE_DEVICES=3 nohup python finetune/train_lora.py \
+  --data finetune/dataset_bana_spk02/train.parquet --run bana_spk02_r64all \
+  --r 64 --alpha 128 --target all --no-bf16 \
+  --batch-size 4 --grad-accum 4 --lr 2e-4 --epochs 10 \
+  --save-every 500 --merge \
